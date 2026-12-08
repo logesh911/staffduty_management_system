@@ -1,0 +1,34 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import dotenv from 'dotenv';
+import {pool} from './db.js';
+import auth from './routes/auth.js';
+import admin from './routes/admin.js';
+import staff from './routes/staff.js';
+import academic from './routes/academic.js';
+import students from './routes/students.js';
+import studentPortal from './routes/studentPortal.js';
+import {authenticate,allow} from './middleware/auth.js';
+dotenv.config();
+const app=express();
+app.use(helmet());
+app.use(cors({origin:process.env.FRONTEND_URL||'http://localhost:5173'}));
+app.use(express.json({limit:'2mb'}));
+app.use('/api/auth',rateLimit({windowMs:15*60*1000,max:100}),auth);
+app.use('/api/admin',authenticate,allow('admin'),admin);
+app.use('/api/staff',authenticate,allow('staff'),staff);
+app.use('/api/admin/students',authenticate,allow('admin'),students);
+app.use('/api/student',studentPortal);
+// Academic routes apply authentication internally, except read-only public student views.
+app.use('/api/academic',academic);
+app.get('/api/health',async(req,res)=>{await pool.query('SELECT 1');res.json({status:'ok'})});
+app.use((err,req,res,next)=>{
+ console.error(err);
+ if(err.name==='ZodError')return res.status(400).json({message:'Invalid input',errors:err.issues});
+ if(err.code==='ER_DUP_ENTRY')return res.status(409).json({message:'Email or employee code already exists'});
+ res.status(500).json({message:process.env.NODE_ENV==='production'?'Internal server error':err.message});
+});
+const port=process.env.PORT||5000;
+app.listen(port,()=>console.log(`API running on http://localhost:${port}`));
